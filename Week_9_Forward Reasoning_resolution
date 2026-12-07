@@ -1,0 +1,380 @@
+
+from itertools import combinations
+
+
+def is_variable(term):
+    return term.islower() and "(" not in term
+
+
+def parse_literal(lit):
+    neg = lit.startswith("~")
+    clean = lit[1:] if neg else lit
+    pred, rest = clean.split("(")
+    args = [arg.strip() for arg in rest[:-1].split(",")]
+    return neg, pred.strip(), args
+
+
+def format_literal(neg, pred, args):
+    prefix = "~" if neg else ""
+    return f"{prefix}{pred}({', '.join(args)})"
+
+
+def negate_literal(lit):
+    return lit[1:] if lit.startswith("~") else "~" + lit
+
+
+def apply_theta_term(term, theta):
+    while term in theta:
+        term = theta[term]
+    return term
+
+
+def substitute(clause, theta):
+    new_clause = []
+
+    for lit in clause:
+        neg, pred, args = parse_literal(lit)
+        new_args = [apply_theta_term(arg, theta) for arg in args]
+        new_clause.append(format_literal(neg, pred, new_args))
+
+    return sorted(list(set(new_clause)))
+
+
+def normalize_variables(clause):
+    mapping = {}
+    new_clause = []
+    idx = 1
+
+    for lit in sorted(clause):
+        neg, pred, args = parse_literal(lit)
+        new_args = []
+
+        for arg in args:
+            if is_variable(arg):
+                if arg not in mapping:
+                    mapping[arg] = f"x{idx}"
+                    idx += 1
+
+                new_args.append(mapping[arg])
+            else:
+                new_args.append(arg)
+
+        new_clause.append(format_literal(neg, pred, new_args))
+
+    return sorted(list(set(new_clause)))
+
+
+def standardize_apart(ci, cj):
+    ci_norm = normalize_variables(ci)
+    mapping = {}
+    cj_renamed = []
+    idx = 1
+
+    for lit in cj:
+        neg, pred, args = parse_literal(lit)
+        new_args = []
+
+        for arg in args:
+            if is_variable(arg):
+                if arg not in mapping:
+                    mapping[arg] = f"y{idx}"
+                    idx += 1
+
+                new_args.append(mapping[arg])
+            else:
+                new_args.append(arg)
+
+        cj_renamed.append(format_literal(neg, pred, new_args))
+
+    return ci_norm, cj_renamed
+
+
+def unify_args(args1, args2):
+    if len(args1) != len(args2):
+        return None
+
+    theta = {}
+
+    for a, b in zip(args1, args2):
+        a = apply_theta_term(a, theta)
+        b = apply_theta_term(b, theta)
+
+        if a == b:
+            continue
+
+        elif is_variable(a):
+            theta[a] = b
+
+        elif is_variable(b):
+            theta[b] = a
+
+        else:
+            return None
+
+    return theta
+
+
+def resolve(ci, cj):
+    ci_std, cj_std = standardize_apart(ci, cj)
+    resolvents = []
+
+    for i, lit1 in enumerate(ci_std):
+        neg1, pred1, args1 = parse_literal(lit1)
+
+        for j, lit2 in enumerate(cj_std):
+            neg2, pred2, args2 = parse_literal(lit2)
+
+            if pred1 == pred2 and neg1 != neg2:
+                theta = unify_args(args1, args2)
+
+                if theta is not None:
+                    rem1 = [
+                        l for k, l in enumerate(ci_std) if k != i
+                    ]
+
+                    rem2 = [
+                        l for k, l in enumerate(cj_std) if k != j
+                    ]
+
+                    combined = normalize_variables(
+                        substitute(rem1 + rem2, theta)
+                    )
+
+                    resolvents.append(combined)
+
+    return resolvents
+
+
+def clause_str(clause):
+    return " v ".join(clause) if clause else "EMPTY CLAUSE []"
+
+
+def print_ascii_tree(node, parents, prefix="", is_left=True, is_root=True):
+    label = clause_str(list(node))
+
+    if is_root:
+        print(f"[{label}]")
+    else:
+        connector = "├── " if is_left else "└── "
+        print(prefix + connector + f"[{label}]")
+
+    if node in parents:
+        p1, p2 = parents[node]
+
+        child_prefix = (
+            "" if is_root
+            else prefix + ("│   " if is_left else "    ")
+        )
+
+        print_ascii_tree(tuple(p1), parents, child_prefix, True, False)
+        print_ascii_tree(tuple(p2), parents, child_prefix, False, False)
+
+
+def plot_resolution_graph(root, parents):
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+
+    positions = {}
+    edges = []
+    leaf_x = [0]
+
+    def layout(node, depth):
+        if node not in parents:
+            x = leaf_x[0]
+            leaf_x[0] += 1
+            positions[node] = (x, -depth)
+            return x
+
+        p1, p2 = parents[node]
+        t1, t2 = tuple(p1), tuple(p2)
+
+        x1 = layout(t1, depth + 1)
+        x2 = layout(t2, depth + 1)
+
+        x = (x1 + x2) / 2.0
+        positions[node] = (x, -depth)
+
+        edges.append((t1, node))
+        edges.append((t2, node))
+
+        return x
+
+    layout(root, 0)
+
+    fig, ax = plt.subplots(figsize=(12, 7))
+
+    for parent_node, child_node in edges:
+        x1, y1 = positions[parent_node]
+        x2, y2 = positions[child_node]
+
+        ax.plot([x1, x2], [y1, y2], "k-", lw=1.5, zorder=1)
+
+    for node, (x, y) in positions.items():
+        text = clause_str(list(node))
+
+        color = (
+            "#ffcccc" if len(node) == 0
+            else ("#d9ead3" if node not in parents else "#cfe2f3")
+        )
+
+        ax.text(
+            x,
+            y,
+            text,
+            ha="center",
+            va="center",
+            fontsize=9,
+            fontweight="bold",
+            bbox=dict(
+                boxstyle="round,pad=0.4",
+                facecolor=color,
+                edgecolor="black"
+            ),
+            zorder=2,
+        )
+
+    ax.set_title(
+        "FOL Resolution Refutation Tree",
+        fontsize=13,
+        fontweight="bold"
+    )
+
+    ax.axis("off")
+    plt.tight_layout()
+    plt.show()
+
+
+def fol_resolution(kb, query):
+    clauses = [normalize_variables(c) for c in kb]
+
+    negated_goal = normalize_variables(
+        [negate_literal(q.strip()) for q in query.split("|")]
+    )
+
+    clauses.append(negated_goal)
+
+    unique_clauses = []
+
+    for c in clauses:
+        if c not in unique_clauses:
+            unique_clauses.append(c)
+
+    clauses = unique_clauses
+
+    print("\nInitial CNF Clauses (KB + Negated Goal):")
+
+    for idx, c in enumerate(clauses, 1):
+        print(f"  {idx}. {clause_str(c)}")
+
+    print("-" * 60)
+
+    parents = {}
+
+    while True:
+        new_clauses = []
+
+        for ci, cj in combinations(clauses, 2):
+            for res in resolve(ci, cj):
+                key = tuple(res)
+
+                if res not in clauses and res not in new_clauses:
+                    parents[key] = (ci, cj)
+
+                    if len(res) == 0:
+                        print("RESOLUTION REFUTATION GRAPH (ASCII TREE):\n")
+
+                        print_ascii_tree(key, parents)
+
+                        print("-" * 60)
+
+                        print(
+                            f"RESULT: Query '{query}' CAN BE PROVED."
+                        )
+
+                        plot_resolution_graph(key, parents)
+                        return True
+
+                    new_clauses.append(res)
+
+        if not new_clauses:
+            print("No empty clause could be derived.")
+            print("-" * 60)
+
+            print(
+                f"RESULT: Query '{query}' CANNOT BE PROVED "
+                "from the given KB."
+            )
+
+            return False
+
+        clauses.extend(new_clauses)
+
+
+# Main Program
+
+n = int(input("Enter number of CNF clauses in Knowledge Base: "))
+
+print("Enter each clause using '|' for OR and '~' for NOT:")
+print("Example: ~Food(x) | Likes(John, x)")
+
+knowledge_base = []
+
+for i in range(n):
+    raw = input(f"Clause {i + 1}: ")
+    clause = [lit.strip() for lit in raw.split("|") if lit.strip()]
+    knowledge_base.append(clause)
+
+query_input = input("\nEnter the Goal/Query to prove: ").strip()
+
+fol_resolution(knowledge_base, query_input)
+
+
+OUTPUT:
+Enter number of CNF clauses in Knowledge Base: 8
+
+Enter each clause using '|' for OR and '~' for NOT:
+Example: ~Food(x) | Likes(John, x)
+
+Clause 1: ~Food(x) | Likes(John, x)
+Clause 2: Food(Apples)
+Clause 3: Food(Chicken)
+Clause 4: ~Eats(y, z) | Killed(y) | Food(z)
+Clause 5: Eats(Bill, Peanuts)
+Clause 6: Alive(Bill)
+Clause 7: ~Eats(Bill, w) | Eats(Sue, w)
+Clause 8: ~Alive(u) | ~Killed(u)
+
+Enter the Goal/Query to prove: Likes(John, Peanuts)
+Initial CNF Clauses (KB + Negated Goal):
+  1. Likes(John, x1) v ~Food(x1)
+  2. Food(Apples)
+  3. Food(Chicken)
+  4. Food(x1) v Killed(x2) v ~Eats(x2, x1)
+  5. Eats(Bill, Peanuts)
+  6. Alive(Bill)
+  7. Eats(Sue, x1) v ~Eats(Bill, x1)
+  8. ~Alive(x1) v ~Killed(x1)
+  9. ~Likes(John, Peanuts)
+
+------------------------------------------------------------
+
+RESOLUTION REFUTATION GRAPH (ASCII TREE):
+
+[EMPTY CLAUSE []]
+├── [~Food(Peanuts)]
+│   ├── [Likes(John, x1) v ~Food(x1)]
+│   └── [~Likes(John, Peanuts)]
+└── [Food(Peanuts)]
+    ├── [Food(Peanuts) v Killed(Bill)]
+    │   ├── [Food(x1) v Killed(x2) v ~Eats(x2, x1)]
+    │   └── [Eats(Bill, Peanuts)]
+    └── [~Killed(Bill)]
+        ├── [Alive(Bill)]
+        └── [~Alive(x1) v ~Killed(x1)]
+
+------------------------------------------------------------
+
+RESULT: Query 'Likes(John, Peanuts)' CAN BE PROVED.
+
