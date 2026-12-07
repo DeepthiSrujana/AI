@@ -1,0 +1,206 @@
+
+import math
+
+
+def ALPHA_BETA_SEARCH(state):
+    v = MAX_VALUE(state, -math.inf, math.inf, depth=0)
+
+    path = [state]
+    curr = state
+
+    while not TERMINAL_TEST(curr):
+        best_a = BEST_ACTION.get(curr)
+
+        if best_a is None:
+            break
+
+        curr = RESULT(curr, best_a)
+        path.append(curr)
+
+    return v, path
+
+
+def MAX_VALUE(state, alpha, beta, depth=0):
+    indent = "  " * depth
+
+    if TERMINAL_TEST(state):
+        u = UTILITY(state)
+        print(f"{indent}-> Leaf {state}: returns {u}")
+        return u
+
+    print(f"{indent}MAX({state}, α={alpha}, β={beta})")
+
+    v = -math.inf
+
+    for a in ACTIONS(state):
+        next_state = RESULT(state, a)
+
+        print(f"{indent}  Branch '{a}' -> {next_state}")
+
+        val = MIN_VALUE(next_state, alpha, beta, depth + 1)
+
+        if val > v:
+            v = val
+            BEST_ACTION[state] = a
+
+        if v >= beta:
+            print(
+                f"{indent}  *** Pruned remaining branches at {state} "
+                f"(v={v} >= β={beta}) ***"
+            )
+            return v
+
+        alpha = max(alpha, v)
+
+    return v
+
+
+def MIN_VALUE(state, alpha, beta, depth=0):
+    indent = "  " * depth
+
+    if TERMINAL_TEST(state):
+        u = UTILITY(state)
+        print(f"{indent}-> Leaf {state}: returns {u}")
+        return u
+
+    print(f"{indent}MIN({state}, α={alpha}, β={beta})")
+
+    v = math.inf
+
+    for a in ACTIONS(state):
+        next_state = RESULT(state, a)
+
+        print(f"{indent}  Branch '{a}' -> {next_state}")
+
+        val = MAX_VALUE(next_state, alpha, beta, depth + 1)
+
+        if val < v:
+            v = val
+            BEST_ACTION[state] = a
+
+        if v <= alpha:
+            print(
+                f"{indent}  *** Pruned remaining branches at {state} "
+                f"(v={v} <= α={alpha}) ***"
+            )
+            return v
+
+        beta = min(beta, v)
+
+    return v
+
+
+# Build Tree Dynamically from User Input
+
+TREE = {}
+BEST_ACTION = {}
+
+root = input("Enter root node name: ").strip()
+
+n_internal = int(input("Enter number of internal (non-leaf) nodes: "))
+
+print("For each internal node, enter: NodeName Child1 Child2 ...")
+
+for _ in range(n_internal):
+    parts = input().split()
+    parent = parts[0]
+    children = parts[1:]
+
+    TREE[parent] = {
+        f"to_{child}": child for child in children
+    }
+
+
+n_leaves = int(input("Enter number of leaf nodes: "))
+
+print("For each leaf node, enter: LeafName UtilityValue")
+
+for _ in range(n_leaves):
+    leaf, val = input().split()
+    TREE[leaf] = int(val)
+
+
+def TERMINAL_TEST(state):
+    return isinstance(TREE[state], int)
+
+
+def UTILITY(state):
+    return TREE[state]
+
+
+def ACTIONS(state):
+    return TREE[state].keys()
+
+
+def RESULT(s, a):
+    return TREE[s][a]
+
+
+# Run Alpha-Beta Search
+
+print("\n--- Alpha-Beta Execution Trace ---")
+
+root_value, optimal_path = ALPHA_BETA_SEARCH(root)
+
+print("\nValue of Root Node:", root_value)
+
+print("Optimal Path from Root:", " -> ".join(optimal_path))
+
+
+
+OUTPUT:
+Enter root node name: A
+
+Enter number of internal (non-leaf) nodes: 7
+
+For each internal node, enter: NodeName Child1 Child2 ...
+
+A B C
+B D E
+C F G
+D L1 L2
+E L3 L4
+F L5 L6
+G L7 L8
+
+Enter number of leaf nodes: 8
+
+For each leaf node, enter: LeafName UtilityValue
+
+L1 10
+L2 9
+L3 14
+L4 18
+L5 5
+L6 4
+L7 50
+L8 3
+--- Alpha-Beta Execution Trace ---
+
+MAX(A, α=-inf, β=inf)
+  Branch 'to_B' -> B
+  MIN(B, α=-inf, β=inf)
+    Branch 'to_D' -> D
+    MAX(D, α=-inf, β=inf)
+      Branch 'to_L1' -> L1
+      -> Leaf L1: returns 10
+      Branch 'to_L2' -> L2
+      -> Leaf L2: returns 9
+    Branch 'to_E' -> E
+    MAX(E, α=-inf, β=10)
+      Branch 'to_L3' -> L3
+      -> Leaf L3: returns 14
+      *** Pruned remaining branches at E (v=14 >= β=10) ***
+
+  Branch 'to_C' -> C
+  MIN(C, α=10, β=inf)
+    Branch 'to_F' -> F
+    MAX(F, α=10, β=inf)
+      Branch 'to_L5' -> L5
+      -> Leaf L5: returns 5
+      Branch 'to_L6' -> L6
+      -> Leaf L6: returns 4
+    *** Pruned remaining branches at C (v=5 <= α=10) ***
+
+Value of Root Node: 10
+Optimal Path from Root: A -> B -> D -> L1
